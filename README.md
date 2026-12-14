@@ -1,10 +1,10 @@
-# Benny Wambua · `BenWam254`
+# Benny Wambua
 
-Building async CDC engines, runtime schema guards, and local OLAP pipelines with Python, DuckDB, and Polars.
+I build data pipelines and warehouses with Python, SQL, DuckDB, Polars, dbt and Docker, with a focus on clean ingestion, clear schemas and tested SQL. I also work on change data capture (CDC), async backends and developer tools.
 
-Data Infrastructure, Async Backend, Developer Tooling. Nairobi, Kenya.
+I'm open to data engineering and analytics internships, junior roles and pipeline projects. I'm based in Nairobi, Kenya.
 
-![Python](https://img.shields.io/badge/Python_3.11+-24292e?style=flat-square&logo=python&logoColor=white)
+![Python 3.11+](https://img.shields.io/badge/Python_3.11%2B-24292e?style=flat-square&logo=python&logoColor=white)
 ![AsyncIO](https://img.shields.io/badge/AsyncIO-24292e?style=flat-square&logo=python&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-24292e?style=flat-square&logo=duckdb&logoColor=white)
 ![Polars](https://img.shields.io/badge/Polars-24292e?style=flat-square&logo=polars&logoColor=white)
@@ -14,65 +14,67 @@ Data Infrastructure, Async Backend, Developer Tooling. Nairobi, Kenya.
 ![Docker](https://img.shields.io/badge/Docker-24292e?style=flat-square&logo=docker&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-24292e?style=flat-square&logo=typescript&logoColor=white)
 
----
+## Projects
 
-## Systems & Architecture
+### Stream processing and CDC
 
-### Stream Processing & CDC
-- **[`async-cdc-engine`](https://github.com/BenWam254/async-cdc-engine)**: AsyncIO listener that parses CDC log events and applies state mutations without blocking the event loop.
-- **[`data-stream-pipeline`](https://github.com/BenWam254/data-stream-pipeline)**: Multi-stage stream processor. FastAPI ingress, Polars LazyFrame transforms, DuckDB sinks.
-- **[`scraper-engine`](https://github.com/BenWam254/scraper-engine)** / **[`scraper_tracker`](https://github.com/BenWam254/scraper_tracker)**: Crawl4AI async crawlers with crawl state persisted in SQLite/DuckDB.
+- [async-cdc-engine](https://github.com/BenWam254/async-cdc-engine): reads CDC log events with AsyncIO and applies the changes to state without blocking the event loop.
+- [data-stream-pipeline](https://github.com/BenWam254/data-stream-pipeline): takes data in through FastAPI, transforms it with Polars LazyFrames and writes it to DuckDB.
+- [scraper-engine](https://github.com/BenWam254/scraper-engine) and [scraper_tracker](https://github.com/BenWam254/scraper_tracker): async crawlers built on Crawl4AI that save their crawl state in SQLite and DuckDB.
 
-### Analytical Data Engines
-- **[`analytics-dbt-duckdb`](https://github.com/BenWam254/analytics-dbt-duckdb)**: In-process OLAP modeling with dbt-duckdb. No warehouse server, no network hop.
-- **[`local-elt-pipeline`](https://github.com/BenWam254/local-elt-pipeline)**: End-to-end ELT orchestrated with Docker Compose. One command to bring up the stack.
+### Analytics
 
-### Runtime Reliability
-- **[`schema-guard`](https://github.com/BenWam254/schema-guard)**: Validates incoming JSON against structural contracts before anything reaches storage.
-- **[`data-ops-dashboard`](https://github.com/BenWam254/data-ops-dashboard)**: Pipeline health, latency tracking, and monitoring UI.
+- [analytics-dbt-duckdb](https://github.com/BenWam254/analytics-dbt-duckdb): dbt models that run on DuckDB, with no warehouse server to manage.
+- [local-elt-pipeline](https://github.com/BenWam254/local-elt-pipeline): a full ELT pipeline in Docker Compose that starts with one command.
 
----
+### Data quality and monitoring
 
-## Design Notes
+- [schema-guard](https://github.com/BenWam254/schema-guard): checks incoming JSON against a schema contract before it is stored.
+- [data-ops-dashboard](https://github.com/BenWam254/data-ops-dashboard): a dashboard for pipeline health and latency.
 
-### `async-cdc-engine`
-- **AsyncIO over threads.** The workload is I/O-bound: a socket reading log events and small state updates. A single event loop avoids per-thread stack memory, GIL contention, and lock management around shared state. CPU-heavy steps (if any) get pushed to an executor so they do not stall the loop.
-- **Mutations are applied in log order.** State changes are sequential per stream, which keeps replay deterministic after a reconnect.
-- **Cost:** one blocking call in a handler stalls every consumer. Handlers must be strictly non-blocking.
+## Design notes
 
-### `schema-guard`
-- **Validate at the boundary.** Contract checks run before the storage load, so bad payloads are rejected or quarantined instead of corrupting tables downstream.
-- **Runtime enforcement over load-time failure.** A drifted field is caught on the offending record, not discovered as a failed batch.
-- **Cost:** per-record validation adds CPU on the hot path. It is the price of catching drift before it lands.
+### async-cdc-engine
 
-### `analytics-dbt-duckdb`
-- **DuckDB is in-process.** Models run inside the dbt process against local files. No connection pool, no server to operate, no network latency.
-- **Columnar scans over row-store.** Aggregations over wide tables read only the columns they touch. PostgreSQL stays the choice for concurrent writes and transactional workloads; DuckDB covers single-writer analytical work.
-- **Zero-copy reads** from Parquet/Arrow avoid materializing intermediate copies between stages.
-- **Cost:** single-writer model. Not a fit for many concurrent writers.
+- I used AsyncIO instead of threads because the work is mostly waiting: reading log events from a socket and making small state updates. One event loop avoids the memory cost of extra threads, GIL contention and locks around shared state. Any CPU-heavy step goes to an executor so it doesn't stall the loop.
+- Changes are applied in log order, one at a time per stream, so a replay after reconnecting gives the same result.
+- The trade-off: one blocking call in a handler stalls every consumer, so handlers must never block.
 
-### `data-stream-pipeline`
-- **Polars LazyFrames over Pandas.** The query plan is built first and optimized (projection and predicate pushdown) before execution. Pandas executes eagerly and materializes every intermediate.
-- **FastAPI for ingress** because it is async-native and shares the event loop with the rest of the pipeline.
-- **DuckDB as sink** keeps the analytical output queryable in-process with no separate load step.
+### schema-guard
 
----
+- Records are checked before they are loaded. Bad ones are rejected or quarantined so they don't corrupt tables downstream.
+- A changed or missing field is caught on the record that has it, instead of showing up later as a failed batch.
+- The trade-off: checking every record costs CPU. I accept that to catch schema drift early.
+
+### analytics-dbt-duckdb
+
+- DuckDB runs inside the dbt process against local files, so there is no server, connection pool or network delay.
+- It stores data by column, so aggregations on wide tables read only the columns they need.
+- It can read Parquet and Arrow data without making extra copies between stages.
+- The trade-off: DuckDB suits a single writer. For many concurrent writers and transactional work, I use PostgreSQL.
+
+### data-stream-pipeline
+
+- I chose Polars LazyFrames over Pandas because Polars plans the whole query and optimizes it before running, for example by reading only the columns and rows it needs. Pandas runs each step immediately and keeps the intermediate results in memory.
+- FastAPI handles incoming data because it is async and shares the event loop with the rest of the pipeline.
+- DuckDB stores the output, so it can be queried right away without a separate load step.
 
 ## Stack
 
-| Domain | Tools |
-|---|---|
+| Area | Tools |
+| --- | --- |
 | Languages | Python 3.11+, SQL, TypeScript, JavaScript (ES6+), HTML5, CSS3 |
-| Async & ingestion | AsyncIO, FastAPI, Crawl4AI |
-| Analytical engines | DuckDB, Polars, dbt-core, PostgreSQL, SQLite |
+| Async and ingestion | AsyncIO, FastAPI, Crawl4AI |
+| Analytics and databases | DuckDB, Polars, dbt-core, PostgreSQL, SQLite |
 | Infrastructure | Docker, Docker Compose, WSL (Ubuntu), Git, Vercel |
 | Frontend | Next.js (App Router), React, Tailwind CSS |
 
----
+## Client work
 
-## Client Work
+I run Forge Digital Solutions, a design and development studio. I build web interfaces with Next.js, React and Tailwind, deployed on Vercel, as well as data automation and API integrations.
 
-Forge Digital Solutions is my design and development studio. It covers production web interfaces (Next.js, React, Tailwind, deployed on Vercel), data automation, and API integrations.
+## Contact
 
-- Site: [benwam.vercel.app](https://benwam.vercel.app)
+- Site: [benwam.vercel.app](https://benwam.vercel.app/)
 - LinkedIn: [in/wambuabenny-007](https://www.linkedin.com/in/wambuabenny-007)
+- GitHub: [github.com/BenWam254](https://github.com/BenWam254)
